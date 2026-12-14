@@ -1,0 +1,11 @@
+{
+    "display_name": "Shiro Phone",
+    "loading_order": 120,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "rayansaki",
+    "version": "0.1.0",
+    "homePage": "https://github.com/rayansaki/Shiro-phone"
+}

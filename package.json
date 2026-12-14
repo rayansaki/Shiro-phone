@@ -1,0 +1,9 @@
+{
+  "name": "shiro-phone",
+  "private": true,
+  "type": "module",
+  "description": "A phone for each SillyTavern chat: texts, pictures, places, timeline, calendar, notes and screenshots.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
