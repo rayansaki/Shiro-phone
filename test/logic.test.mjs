@@ -128,6 +128,12 @@ test('calendar sources', () => {
     assert.match(L.buildCalendarMessages({ today: 'Thu 5 Dec, 23:12', plans: ['x'], char: 'Mara', user: 'Sam' })[1].content, /Current story date and time: Thu 5 Dec, 23:12/);
 });
 
+test('calendar key ignores the time of day', () => {
+    assert.equal(L.calendarKey(['Dinner'], 'Thu 5 Dec'), L.calendarKey(['Dinner'], ' Thu 5 Dec '));
+    assert.notEqual(L.calendarKey(['Dinner'], 'Thu 5 Dec'), L.calendarKey(['Dinner'], 'Fri 6 Dec'));
+    assert.notEqual(L.calendarKey(['Dinner'], 'Thu 5 Dec'), L.calendarKey(['Dinner', 'Gym'], 'Thu 5 Dec'));
+});
+
 test('map spots are stable and spread out', () => {
     const a = L.autoPosition('Lantern Café');
     assert.deepEqual(a, L.autoPosition('lantern  café'));

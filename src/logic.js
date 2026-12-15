@@ -274,6 +274,12 @@ Answer with JSON only:
 {"events": [{"date": "YYYY-MM-DD", "time": "19:00", "title": "short title", "note": "a few words"}], "undated": [{"title": "short title", "note": "a few words"}]}
 "time" may be "" when no time is known. Put plans with no date known yet in "undated".`;
 
+/**
+ * What the calendar answer depends on: the plans and the story's day. The time of day is left out,
+ * so the clock moving on between replies doesn't ask the model again.
+ */
+export const calendarKey = (plans, storyDate) => fingerprint(`${plans.join('\n')}|${String(storyDate || '').trim()}`);
+
 export function buildCalendarMessages({ today, plans, char, user }) {
     return [
         { role: 'system', content: CAL_SYSTEM },

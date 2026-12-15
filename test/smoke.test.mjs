@@ -104,7 +104,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     // Settings drawer is there, with the profile list.
     assert.ok(document.getElementById('sph_settings'));
     assert.match(document.getElementById('sph_profile').innerHTML, /Phone Flash \(flash-1\)/);
-    assert.equal(document.getElementById('sph_version').textContent, 'v0.1.0');
+    assert.equal(document.getElementById('sph_version').textContent, 'v0.1.1');
 
     // Without a model: free apps work, nothing is sent.
     await st.eventSource.emit('CHAT_CHANGED');
@@ -159,7 +159,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     // Refresh reads only that message.
     await click('[data-act="refresh"]');
     await untilIdle(sync);
-    assert.equal(st.requests.length, 4, 'one message read, and the calendar again (the story time changed)');
+    assert.equal(st.requests.length, 3, 'one message read; same plans and same story day, so no calendar call');
     assert.match(st.requests[2].prompt[1].content.split('Messages to read:')[1], /#3 Mara:[\s\S]*NEW SWIPE/);
     assert.match(body().textContent, /swipe text/);
     // Back to the first swipe: SillyTavern restores its extra.

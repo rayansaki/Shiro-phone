@@ -3,7 +3,7 @@
 import {
     unreadIndexes, isStoryMessage, isPendingSwipe, storyText, fingerprint, planBatches, buildSyncMessages,
     cleanSyncResult, makeRead, collectPlaces, parseScene, notebookPlans, importantStrings,
-    buildCalendarMessages, cleanCalendar,
+    buildCalendarMessages, cleanCalendar, calendarKey,
 } from './logic.js';
 import { ctx, settings, names, isSoloChat, writeRead, chatMeta, setChatMeta } from './state.js';
 import { callForJson, errText, profileLabel } from './model.js';
@@ -153,7 +153,7 @@ async function syncCalendar(signal) {
     const now = storyNow();
     const today = now ? [now.date, now.time].filter(Boolean).join(', ') : '';
     if (!src.plans.length) { setChatMeta({ calendar: { key: '', events: [], undated: [], kind: src.kind, today } }); return; }
-    const key = fingerprint(`${src.plans.join('\n')}|${today}`);
+    const key = calendarKey(src.plans, now?.date);
     if (chatMeta().calendar?.key === key) return;
     // Swiping back to an earlier reply brings back its plans and date: reuse that answer.
     const recent = Array.isArray(chatMeta().calendarRecent) ? chatMeta().calendarRecent : [];

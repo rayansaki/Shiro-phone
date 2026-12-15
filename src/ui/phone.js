@@ -1,7 +1,7 @@
 // The phone window: a home screen and seven apps, drawn from the chat each time something changes.
 import { FloatingWindow, esc } from './window.js';
 import {
-    collectTexts, collectPlaces, collectTimeline, groupBy, unreadIndexes, isStoryMessage, placeKey, autoPosition, fingerprint,
+    collectTexts, collectPlaces, collectTimeline, groupBy, unreadIndexes, isStoryMessage, placeKey, autoPosition, calendarKey,
 } from '../logic.js';
 import { ctx, names, settings, isSoloChat, currentCharacter, chatMeta, setChatMeta, patchRead, EXTRA } from '../state.js';
 import { sync, stopSync, getStatus, isRunning, calendarSource, storyNow } from '../sync.js';
@@ -356,7 +356,7 @@ function calendarScreen() {
     const now = storyNow();
     const from = src.kind === 'notebook' ? 'your Notebook' : src.kind === 'tracker' ? 'the tracker’s IMPORTANT STRINGS' : '';
     let body = `<div class="sph-hint">${now ? `Story date: ${esc([now.date, now.time].filter(Boolean).join(', '))}` : 'No scene line yet.'}${from ? `<br>Plans from ${from}.` : ''}</div>`;
-    const stale = cal && cal.key !== fingerprint(`${src.plans.join('\n')}|${now ? [now.date, now.time].filter(Boolean).join(', ') : ''}`);
+    const stale = cal && cal.key !== calendarKey(src.plans, now?.date);
     if (!src.plans.length) {
         body += '<div class="sph-empty">No plans or open threads found.</div>';
     } else if (!cal?.events && !cal?.undated) {
