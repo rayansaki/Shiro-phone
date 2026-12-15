@@ -219,3 +219,57 @@ button.sph-row:hover { background: var(--sph-surface2); }
 .sph-leaf-tip::before { display: none; }
 .sph-leaf-pin { background: none; border: none; }
 .sph-leaf-avatar { width: 30px !important; height: 30px !important; border: 3px solid #0F1115; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); box-sizing: border-box; }
+
+/* ---------- 0.3.0 look: status bar, wallpaper, home, dock, icons, settings ---------- */
+.sph-statusbar {
+    flex: none; height: 32px; padding: 0 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13.5px; font-weight: 600; color: var(--sph-text);
+}
+.sph-sb-right { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; }
+.sph-sb-day { color: var(--sph-muted); }
+.sph-app-home .sph-sb-day { color: inherit; opacity: 0.85; }
+
+.sph-app-home { background: #1E2330; }
+.sph-wall, .sph-wall-dim { position: absolute; inset: 0; pointer-events: none; }
+.sph-wall { background-size: cover; background-position: center; }
+.sph-wall-dim { background: #080A10; }
+.sph-has-wall > :not(.sph-wall):not(.sph-wall-dim) { position: relative; z-index: 1; }
+.sph-has-wall .sph-statusbar, .sph-has-wall .sph-clock, .sph-has-wall .sph-app-name { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); color: #fff; }
+
+.sph-home { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 8px 12px 12px; }
+.sph-clock { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 10px; }
+.sph-clock-day { font-size: 16px; font-weight: 500; opacity: 0.9; }
+.sph-clock-time { font-size: 68px; font-weight: 300; line-height: 1.05; letter-spacing: -2px; }
+.sph-clock-place { font-size: 12.5px; opacity: 0.8; margin-top: 4px; }
+.sph-notif {
+    display: flex; gap: 11px; align-items: center; text-align: left; width: 100%; box-sizing: border-box;
+    padding: 11px 13px; border: none; border-radius: 20px; cursor: pointer;
+    background: rgba(28, 31, 40, 0.62); backdrop-filter: blur(18px); color: #fff;
+}
+.sph-notif .sph-appicon { flex: none; }
+.sph-notif-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sph-notif-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.sph-notif-top span { opacity: 0.7; font-size: 12px; }
+.sph-notif-text { font-size: 13.5px; opacity: 0.92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sph-home-status .sph-status { background: rgba(15, 17, 21, 0.55); backdrop-filter: blur(12px); border-style: solid; border-color: rgba(255, 255, 255, 0.08); color: #D0D4DC; }
+.sph-home-grid { margin-top: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 6px; padding: 0 4px; }
+.sph-dock {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center;
+    padding: 11px 10px; border-radius: 28px; background: rgba(28, 31, 40, 0.5); backdrop-filter: blur(18px);
+}
+.sph-appicon { display: block; border-radius: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); transition: transform 0.12s; }
+.sph-app:hover .sph-appicon { transform: scale(1.05); }
+.sph-app-name { font-size: 11.5px; color: #fff; }
+
+.sph-section-title { font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sph-muted); font-weight: 600; }
+.sph-wall-row { display: flex; gap: 14px; align-items: stretch; }
+.sph-wall-preview { position: relative; width: 96px; height: 184px; flex: none; border-radius: 16px; overflow: hidden; background: #2A3142 center / cover no-repeat; }
+.sph-wall-none { display: flex; align-items: center; justify-content: center; color: var(--sph-muted); font-size: 12px; text-align: center; }
+.sph-wall-buttons { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.sph-btn { min-height: 42px; border-radius: 12px; border: 1px solid var(--sph-line); background: var(--sph-surface); color: var(--sph-text) !important; cursor: pointer; font-weight: 500; }
+.sph-btn:hover { background: var(--sph-surface2); }
+.sph-btn:disabled { opacity: 0.5; cursor: default; }
+.sph-btn-quiet { border: none; background: transparent; color: var(--sph-err) !important; }
+.sph-range { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--sph-muted); }
+.sph-range input { accent-color: var(--sph-accent); }

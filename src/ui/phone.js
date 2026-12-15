@@ -2,22 +2,28 @@
 import { FloatingWindow, esc } from './window.js';
 import {
     collectTexts, collectPlaces, collectTimeline, groupBy, unreadIndexes, isStoryMessage, placeKey, autoPosition, calendarKey,
-    buildingsFrom, resolvePlace,
+    buildingsFrom, resolvePlace, clockOf, shortDate, longDate, dateParts,
 } from '../logic.js';
 import { ctx, names, settings, isSoloChat, currentCharacter, chatMeta, setChatMeta, patchRead, EXTRA } from '../state.js';
 import { sync, stopSync, getStatus, isRunning, calendarSource, storyNow, needsSync } from '../sync.js';
 import { loadNotes, loadGallery, collectShots } from '../sources.js';
+import { ICONS, BATTERY } from './icons.js';
+import { wallpaper, setWallpaperFromUrl, setWallpaperFromFile, removeWallpaper, setDim } from '../wallpaper.js';
 import { mountRealMap, queueSearches, locate, searchState, resetRealMap, retrySearches } from './realmap.js';
 
 const APPS = [
-    { id: 'messages', name: 'Messages', icon: 'fa-comment', color: '#7C9CFF' },
-    { id: 'gallery', name: 'Gallery', icon: 'fa-images', color: '#F2B880' },
-    { id: 'map', name: 'Map', icon: 'fa-location-dot', color: '#8FD6B4' },
-    { id: 'timeline', name: 'Timeline', icon: 'fa-clock-rotate-left', color: '#C9A7F5' },
-    { id: 'calendar', name: 'Calendar', icon: 'fa-calendar-days', color: '#F59E9E' },
-    { id: 'notes', name: 'Notes', icon: 'fa-book', color: '#F2D27A' },
-    { id: 'shots', name: 'Screenshots', icon: 'fa-mobile-screen', color: '#8CCFE8' },
+    { id: 'messages', name: 'Messages' },
+    { id: 'gallery', name: 'Gallery' },
+    { id: 'map', name: 'Map' },
+    { id: 'calendar', name: 'Calendar' },
+    { id: 'timeline', name: 'Timeline' },
+    { id: 'notes', name: 'Notes' },
+    { id: 'shots', name: 'Screenshots' },
+    { id: 'settings', name: 'Settings' },
 ];
+const DOCK = ['messages', 'gallery', 'map', 'calendar'];
+const GRID = ['timeline', 'notes', 'shots', 'settings'];
+const BATTERY_PERCENT = 80; // a prop
 
 let win = null;
 let screen = 'home';
@@ -42,6 +48,20 @@ export function createPhone() {
     win.body.addEventListener('click', onClick);
     win.body.addEventListener('submit', onSubmit);
     win.body.addEventListener('pointerdown', onMapPointerDown);
+    win.body.addEventListener('input', (e) => {
+        if (e.target.dataset?.input !== 'dim') return;
+        const v = Number(e.target.value);
+        win.body.querySelectorAll('.sph-wall-preview .sph-wall-dim').forEach(d => { d.style.opacity = v / 100; });
+        const label = win.body.querySelector('.sph-dim-value');
+        if (label) label.textContent = `${v}%`;
+    });
+    win.body.addEventListener('change', (e) => {
+        if (e.target.dataset?.input === 'dim') { setDim(e.target.value); return; }
+        if (e.target.classList?.contains('sph-wall-file')) {
+            const file = e.target.files?.[0];
+            if (file) wallJob('Setting the wallpaper…', () => setWallpaperFromFile(file));
+        }
+    });
     return win;
 }
 
@@ -113,10 +133,12 @@ export function render() {
     const scroll = lastDrawn === screen ? win.body.querySelector('.sph-scroll')?.scrollTop : undefined;
     lastDrawn = screen;
     const html = {
-        home: homeScreen, messages: messagesScreen, gallery: galleryScreen, map: mapScreen,
+        home: homeScreen, settings: settingsScreen, pickwall: pickWallScreen, messages: messagesScreen, gallery: galleryScreen, map: mapScreen,
         timeline: timelineScreen, calendar: calendarScreen, notes: notesScreen, shots: shotsScreen,
     }[screen]?.() ?? homeScreen();
-    win.body.innerHTML = `<div class="sph-screen sph-app-${screen}">${html}${viewer ? viewerHtml() : ''}</div>`;
+    const wall = screen === 'home' ? wallpaper() : null;
+    const wallHtml = wall ? `<div class="sph-wall" style="background-image:url('${esc(encodeURI(wall.url))}')"></div><div class="sph-wall-dim" style="opacity:${wall.dim / 100}"></div>` : '';
+    win.body.innerHTML = `<div class="sph-screen sph-app-${screen}${wall ? ' sph-has-wall' : ''}">${wallHtml}${statusBar()}${html}${viewer ? viewerHtml() : ''}</div>`;
     afterRender(scroll);
 }
 
@@ -144,7 +166,7 @@ function bar(title, right = '') {
     return `<div class="sph-bar"><button type="button" class="sph-back" data-act="home">‹ Home</button><div class="sph-bar-title">${esc(title)}</div><div class="sph-bar-right">${right}</div></div>`;
 }
 
-function statusLine() {
+function statusLine({ home = false } = {}) {
     const st = getStatus();
     const unread = unreadIndexes(ctx().chat).length;
     if (st.state === 'reading') return `<div class="sph-status">Reading messages… ${st.done} of ${st.total} <button type="button" class="sph-link" data-act="stop">Stop</button></div>`;
@@ -156,6 +178,7 @@ function statusLine() {
     const note = st.note ? `${esc(st.note)} ` : '';
     if (unread) return `<div class="sph-status">${note}${unread} message${unread === 1 ? '' : 's'} not read yet. <button type="button" class="sph-link" data-act="refresh">Refresh</button></div>`;
     const last = chatMeta().lastSync;
+    if (home && !note) return ''; // nothing worth saying over the wallpaper
     return `<div class="sph-status">${note}Up to date${last ? ` · ${esc(new Date(last).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))}` : ''}</div>`;
 }
 
@@ -165,32 +188,100 @@ function avatar(who, size = 36) {
     return `<div class="sph-avatar sph-av-${who}" style="width:${size}px;height:${size}px">${esc((n || '?').trim().charAt(0).toUpperCase())}</div>`;
 }
 
+function statusBar() {
+    const now = storyNow();
+    const clock = now ? clockOf(now.time) : '';
+    const day = now ? shortDate(now.date) : '';
+    return `<div class="sph-statusbar"><span class="sph-sb-time">${esc(clock || (now?.time || '').slice(0, 12))}</span>
+        <span class="sph-sb-right">${day ? `<span class="sph-sb-day">${esc(day)}</span>` : ''}<span>${BATTERY_PERCENT}%</span>${BATTERY}</span></div>`;
+}
+
+function appButton(id, { label = true, size = 58 } = {}) {
+    const a = APPS.find(x => x.id === id);
+    const now = storyNow();
+    const icon = id === 'calendar' ? ICONS.calendar(size, now ? dateParts(now.date) : {}) : ICONS[id](size);
+    return `<button type="button" class="sph-app" data-act="open" data-app="${id}" aria-label="${a.name}">${icon}${label ? `<span class="sph-app-name">${a.name}</span>` : ''}</button>`;
+}
+
 function homeScreen() {
-    const { char } = names();
+    const { char, user } = names();
+    const now = storyNow();
     const texts = collectTexts(ctx().chat).filter(t => !t.hidden);
     const last = texts[texts.length - 1];
+    const { people } = collectPlaces(ctx().chat);
+    const here = people.user ? resolvePlace(people.user.place, chatMeta().places || {}) : null;
     const lastCard = last ? `
-        <button type="button" class="sph-card sph-last" data-act="open" data-app="messages">
-            ${avatar(last.from, 40)}
-            <div class="sph-last-body">
-                <div class="sph-last-top"><b>${esc(last.from === 'user' ? names().user : char)}</b><span>${esc([last.date, last.time].filter(Boolean).join(' '))}</span></div>
-                <div class="sph-last-text">${esc(last.text || (last.photo ? `Photo: ${last.photo}` : ''))}</div>
-            </div>
+        <button type="button" class="sph-notif" data-act="open" data-app="messages">
+            ${ICONS.messages(38)}
+            <span class="sph-notif-body">
+                <span class="sph-notif-top"><b>${esc(last.from === 'user' ? user : char)}</b><span>${esc(clockOf(last.time) || last.time)}</span></span>
+                <span class="sph-notif-text">${esc(last.text || (last.photo ? `Photo: ${last.photo}` : ''))}</span>
+            </span>
         </button>` : '';
-    return `<div class="sph-scroll sph-home">
-        <div class="sph-home-head">
-            <div class="sph-eyebrow">Linked to this chat</div>
-            <h2>${esc(char)}</h2>
-            <div class="sph-chatid">${esc(ctx().getCurrentChatId?.() || '')}</div>
+    return `<div class="sph-home">
+        <div class="sph-clock">
+            <div class="sph-clock-day">${esc(now ? longDate(now.date) : char)}</div>
+            <div class="sph-clock-time">${esc(now ? (clockOf(now.time) || now.time) : '')}</div>
+            ${here ? `<div class="sph-clock-place">${esc([here.building, here.room].filter(Boolean).join(' · '))}</div>` : ''}
         </div>
-        ${statusLine()}
         ${lastCard}
-        <div class="sph-grid">
-            ${APPS.map(a => `<button type="button" class="sph-app" data-act="open" data-app="${a.id}">
-                <span class="sph-icon" style="background:${a.color}"><i class="fa-solid ${a.icon}" aria-hidden="true"></i></span>
-                <span class="sph-app-name">${a.name}</span></button>`).join('')}
-        </div>
+        <div class="sph-home-status">${statusLine({ home: true })}</div>
+        <div class="sph-home-grid">${GRID.map(id => appButton(id)).join('')}</div>
+        <div class="sph-dock">${DOCK.map(id => appButton(id, { label: false })).join('')}</div>
     </div>`;
+}
+
+// ---------- Settings (wallpaper) ----------
+
+let wallBusy = '';
+let wallError = '';
+
+function settingsScreen() {
+    const w = wallpaper();
+    const preview = w
+        ? `<div class="sph-wall-preview" style="background-image:url('${esc(encodeURI(w.url))}')"><div class="sph-wall-dim" style="opacity:${w.dim / 100}"></div></div>`
+        : '<div class="sph-wall-preview sph-wall-none">No wallpaper</div>';
+    return `${bar('Settings')}<div class="sph-scroll">
+        <div class="sph-section-title">Wallpaper · this chat</div>
+        <div class="sph-wall-row">
+            ${preview}
+            <div class="sph-wall-buttons">
+                <button type="button" class="sph-btn" data-act="pick-wall"${wallBusy ? ' disabled' : ''}>Choose from Gallery</button>
+                <button type="button" class="sph-btn" data-act="upload-wall"${wallBusy ? ' disabled' : ''}>Upload from computer</button>
+                ${w ? `<button type="button" class="sph-btn sph-btn-quiet" data-act="remove-wall"${wallBusy ? ' disabled' : ''}>Remove</button>` : ''}
+                <input type="file" accept="image/*" class="sph-wall-file" hidden>
+            </div>
+        </div>
+        ${wallBusy ? `<div class="sph-hint">${esc(wallBusy)}</div>` : ''}
+        ${wallError ? `<div class="sph-hint sph-error">${esc(wallError)}</div>` : ''}
+        ${w ? `<label class="sph-range">Darken for readable text: <span class="sph-dim-value">${w.dim}%</span>
+            <input type="range" min="0" max="80" step="5" value="${w.dim}" data-input="dim"></label>` : ''}
+        <div class="sph-hint">Pictures are shrunk to phone size and saved in SillyTavern's images (a “Shiro Phone” folder), not in the chat file and not in the character's gallery.</div>
+    </div>`;
+}
+
+function pickWallScreen() {
+    const st = load('gallery', loadGallery);
+    let body;
+    if (st.loading) body = '<div class="sph-empty">Loading pictures…</div>';
+    else if (st.error) body = `<div class="sph-empty sph-error">${esc(st.error)}</div>`;
+    else {
+        const items = st.data.items.filter(it => it.kind === 'image');
+        body = items.length
+            ? `<div class="sph-hint">Tap a picture to use it.</div><div class="sph-gallery">${items.map(it => `
+                <button type="button" class="sph-tile" data-act="use-wall" data-url="${esc(it.url)}" aria-label="Use ${esc(it.file)}"><img src="${esc(it.url)}" loading="lazy" alt=""></button>`).join('')}</div>`
+            : '<div class="sph-empty">No pictures in the Gallery yet.</div>';
+    }
+    return `<div class="sph-bar"><button type="button" class="sph-back" data-act="open" data-app="settings">‹ Settings</button><div class="sph-bar-title">Choose a wallpaper</div><div class="sph-bar-right"></div></div><div class="sph-scroll">${body}</div>`;
+}
+
+async function wallJob(label, fn) {
+    wallBusy = label; wallError = '';
+    screen = 'settings';
+    render();
+    try { await fn(); } catch (err) { wallError = err?.message || String(err); }
+    wallBusy = '';
+    render();
 }
 
 // ---------- Messages ----------
@@ -525,6 +616,10 @@ async function onClick(e) {
             break;
         }
         case 'close-viewer': viewer = null; break;
+        case 'pick-wall': screen = 'pickwall'; break;
+        case 'use-wall': wallJob('Setting the wallpaper…', () => setWallpaperFromUrl(el.dataset.url)); return;
+        case 'upload-wall': win.body.querySelector('.sph-wall-file')?.click(); return;
+        case 'remove-wall': wallJob('Removing…', () => removeWallpaper()); return;
         case 'map-style': setChatMeta({ mapStyle: chatMeta().mapStyle === 'real' ? 'drawn' : 'real' }); break;
         case 'expand': el.classList.toggle('sph-clamp'); return;
         default: return;

@@ -84,9 +84,11 @@ function makeST() {
     };
     g.SillyTavern = { getContext: () => st };
     g.jQuery = (f) => f();
-    g.fetch = async (url) => {
+    g.fetch = async (url, opts = {}) => {
         const u = String(url);
         if (u.includes('/api/images/list')) return { ok: true, json: async () => ['bowl_1.png', 'old_selfie.jpg', 'clip.mp4', 'notes.txt'] };
+        if (u.includes('/api/images/upload')) { st.uploads = (st.uploads || 0) + 1; return { ok: true, json: async () => ({ path: `user/images/Shiro Phone/wallpaper-${st.uploads}.jpg` }) }; }
+        if (u.includes('/api/images/delete')) { (st.deleted ||= []).push(JSON.parse(opts.body).path); return { ok: true, json: async () => ({}) }; }
         if (u.includes('nominatim.openstreetmap.org')) {
             st.searches = (st.searches || 0) + 1;
             const q = decodeURIComponent(u.split('q=')[1]);
@@ -117,7 +119,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     // Settings drawer is there, with the profile list.
     assert.ok(document.getElementById('sph_settings'));
     assert.match(document.getElementById('sph_profile').innerHTML, /Phone Flash \(flash-1\)/);
-    assert.equal(document.getElementById('sph_version').textContent, 'v0.2.0');
+    assert.equal(document.getElementById('sph_version').textContent, 'v0.3.0');
 
     // Without a model: free apps work, nothing is sent.
     await st.eventSource.emit('CHAT_CHANGED');
@@ -147,8 +149,13 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     assert.deepEqual(L.unreadIndexes(st.chat), []);
 
     // Home shows the newest text.
-    assert.match(body().querySelector('.sph-last').textContent, /an empty bowl of chips/);
-    assert.match(body().textContent, /Up to date/);
+    assert.match(body().querySelector('.sph-notif').textContent, /an empty bowl of chips/);
+    // Status bar and clock from the newest scene line; battery is a prop.
+    assert.match(body().querySelector('.sph-statusbar').textContent, /23:05[\s\S]*Thu 5 Dec[\s\S]*80%/);
+    assert.match(body().querySelector('.sph-clock').textContent, /Thursday 5 December[\s\S]*23:05[\s\S]*Bus stop/);
+    assert.match(body().querySelector('[data-app="calendar"] svg').textContent, /THU\s*5/);
+    assert.equal(body().querySelectorAll('.sph-dock .sph-app').length, 4);
+    assert.doesNotMatch(body().textContent, /not read yet|Refresh failed/);
 
     // A second open reads nothing.
     await sync.sync();
@@ -295,6 +302,38 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     assert.equal(sync.getStatus().state, 'error');
     assert.match(sync.getStatus().error, /server log/);
     st.ConnectionManagerRequestService.sendRequest = send;
+
+    // Wallpaper: from the Gallery, shrunk and saved under "Shiro Phone"; replacing deletes the old one.
+    window.Image = class { set src(v) { this._src = v; this.naturalWidth = 2000; this.naturalHeight = 3000; setTimeout(() => this.onload?.()); } get src() { return this._src; } };
+    window.HTMLCanvasElement.prototype.getContext = function () { return { drawImage: () => { st.drawn = [this.width, this.height]; } }; };
+    window.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/jpeg;base64,QUJD';
+    globalThis.Image = window.Image;
+    await click('[data-act="home"]');
+    await click('[data-app="settings"]');
+    await click('[data-act="pick-wall"]');
+    assert.equal(body().querySelectorAll('[data-act="use-wall"]').length, 2, 'pictures only, no video');
+    await click('[data-act="use-wall"]');
+    await wait(50);
+    assert.deepEqual(st.drawn, [853, 1280]);
+    assert.equal(st.chatMetadata.shiro_phone.wallpaper.url, 'user/images/Shiro Phone/wallpaper-1.jpg');
+    assert.ok(body().querySelector('.sph-wall-preview[style*="wallpaper-1.jpg"]'));
+    const range = body().querySelector('[data-input="dim"]');
+    range.value = '50';
+    range.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(st.chatMetadata.shiro_phone.wallpaper.dim, 50);
+    await click('[data-act="pick-wall"]');
+    await click('[data-act="use-wall"]');
+    await wait(50);
+    assert.equal(st.chatMetadata.shiro_phone.wallpaper.url, 'user/images/Shiro Phone/wallpaper-2.jpg');
+    assert.equal(st.chatMetadata.shiro_phone.wallpaper.dim, 50, 'darkening kept');
+    assert.deepEqual(st.deleted, ['user/images/Shiro Phone/wallpaper-1.jpg']);
+    await click('[data-act="home"]');
+    assert.ok(body().querySelector('.sph-screen.sph-has-wall .sph-wall[style*="wallpaper-2.jpg"]'));
+    await click('[data-app="settings"]');
+    await click('[data-act="remove-wall"]');
+    await wait(20);
+    assert.equal(st.chatMetadata.shiro_phone.wallpaper, null);
+    assert.deepEqual(st.deleted.at(-1), 'user/images/Shiro Phone/wallpaper-2.jpg');
 
     // Group chats get a note instead.
     st.groupId = 'g1';

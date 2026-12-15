@@ -154,6 +154,18 @@ test('place book groups rooms into buildings', () => {
     assert.deepEqual(L.geoQueries(b[1]), []);
 });
 
+test('status bar time and day from scene lines', () => {
+    assert.equal(L.clockOf('Afternoon 12:23'), '12:23');
+    assert.equal(L.clockOf('7.05pm'), '7:05 pm');
+    assert.equal(L.clockOf('Evening'), '');
+    assert.equal(L.shortDate('Sunday, October 18'), 'Sun 18 Oct');
+    assert.equal(L.shortDate('Thursday, 5 December 2024'), 'Thu 5 Dec');
+    assert.equal(L.longDate('Friday the 13th of May'), 'Friday 13 May');
+    assert.equal(L.shortDate('Day 3'), 'Day 3');
+    assert.equal(L.shortDate('may we go'), 'may we go');
+    assert.deepEqual(L.dateParts('Sunday, October 18 2026'), { weekday: 'sunday', day: '18', month: 'october' });
+});
+
 test('map spots are stable and spread out', () => {
     const a = L.autoPosition('Lantern Café');
     assert.deepEqual(a, L.autoPosition('lantern  café'));

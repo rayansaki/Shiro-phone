@@ -6,6 +6,12 @@ Install: Extensions → Install extension → `https://github.com/rayansaki/Shir
 
 Open it from the wand menu ("Phone") or with `/phone`. One-to-one chats only.
 
+## The look
+
+A status bar on every screen shows the story's time and day from the newest scene line (the battery is a prop, always 80%). The home screen has a big story clock, where you are, the latest text, and the apps, with Messages, Gallery, Map and Calendar in the dock; the Calendar icon shows the story's date. App icons are original drawings.
+
+**Wallpaper** (Settings app, per chat): choose a picture from the Gallery or upload one. It's shrunk to phone size (longest side 1280 px, JPEG) and saved in SillyTavern's images under a "Shiro Phone" folder, not in the chat file and not in the character's gallery. Replacing or removing it deletes the old file. A slider darkens it so the text stays readable.
+
 ## The apps
 
 | App | Where it comes from | Model? |
@@ -41,7 +47,7 @@ Tap a text to remove it (removed texts can be shown again) or go to its message.
 ## Where data is kept
 
 - What was found in a message: in that message's data (and its swipe's), under `shiro_phone`.
-- Map spots, map style, place groups, address lookups, the calendar and the last refresh time: in the chat's metadata, under `shiro_phone`.
+- Wallpaper, map spots, map style, place groups, address lookups, the calendar and the last refresh time: in the chat's metadata, under `shiro_phone`.
 - Settings: in extension settings, under `shiro_phone`.
 
 ## Real map

@@ -425,3 +425,43 @@ export function buildingsFrom(names, book = {}) {
 export function geoQueries(b) {
     return [...new Set([b.address, b.area].map(s => String(s || '').trim()).filter(Boolean))];
 }
+
+// ---------- status bar: the story's time and day ----------
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "Afternoon 12:23" -> "12:23"; "7.05pm" -> "7:05 pm". Empty when the scene's time has no clock time. */
+export function clockOf(time) {
+    const m = String(time || '').match(/\b(\d{1,2})[:.](\d{2})\s*([ap]\.?m\.?)?/i);
+    if (!m) return '';
+    return `${m[1]}:${m[2]}${m[3] ? ` ${m[3].replace(/\./g, '').toLowerCase()}` : ''}`;
+}
+
+/** Weekday, day and month found in a scene date, in any order: { weekday, day, month } (names in full, lower case). */
+export function dateParts(date) {
+    const s = String(date || '').toLowerCase();
+    const word = (list) => list.find(w => new RegExp(`\\b${w.slice(0, 3)}(?:${w.slice(3)})?\\b`).test(s)) || '';
+    const weekday = word(WEEKDAYS);
+    let month = word(MONTHS);
+    // "may" is also an ordinary word; only count it next to a day number.
+    if (month === 'may' && !/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?may\b|\bmay\s+\d{1,2}\b/.test(s)) month = '';
+    const dm = s.replace(/\b\d{1,2}[:.]\d{2}\b/g, ' ').match(/\b(\d{1,2})(?:st|nd|rd|th)?\b(?!\d)/);
+    const day = dm && Number(dm[1]) >= 1 && Number(dm[1]) <= 31 ? String(Number(dm[1])) : '';
+    return { weekday, day, month };
+}
+
+/** "Sunday, October 18" -> "Sun 18 Oct" (status bar). Falls back to the first 16 characters. */
+export function shortDate(date) {
+    const p = dateParts(date);
+    if (!p.weekday && !p.month) return String(date || '').trim().slice(0, 16);
+    return [p.weekday && cap(p.weekday.slice(0, 3)), p.day, p.month && cap(p.month.slice(0, 3))].filter(Boolean).join(' ');
+}
+
+/** "Sunday, October 18" -> "Sunday 18 October" (home screen clock). */
+export function longDate(date) {
+    const p = dateParts(date);
+    if (!p.weekday && !p.month) return String(date || '').trim();
+    return [p.weekday && cap(p.weekday), p.day, p.month && cap(p.month)].filter(Boolean).join(' ');
+}
