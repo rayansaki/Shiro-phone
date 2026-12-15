@@ -209,6 +209,7 @@ button.sph-row:hover { background: var(--sph-surface2); }
 .sph-settings h4 { margin: 12px 0 4px; }
 
 /* real map (Leaflet) */
+.sph-realmap .sph-dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6); }
 .sph-realmap { position: relative; width: 100%; aspect-ratio: 4 / 5; flex: none; border-radius: 20px; overflow: hidden; background: #171B21; }
 .sph-realmap-inner { position: absolute; inset: 0; background: #171B21; }
 .sph-realmap img { max-width: none !important; max-height: none !important; }

@@ -1,12 +1,15 @@
-// The real map: OpenStreetMap through Leaflet (bundled in lib/leaflet), CARTO's dark tiles,
-// and OpenStreetMap's free address search (Nominatim), one search at a time, saved in the chat.
+// The real map: OpenStreetMap through Leaflet (bundled in lib/leaflet), OpenStreetMap's own tiles
+// (darkened with a CSS filter), and its free address search (Nominatim), one search at a time, saved in the chat.
 import { esc } from './window.js';
 import { ctx, chatMeta, setChatMeta } from '../state.js';
 import { geoQueries, placeKey } from '../logic.js';
 
 const LIB = new URL('../../lib/leaflet/', import.meta.url);
-const TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+// SillyTavern sends no Referer by default (helmet); OpenStreetMap's tile and search policies require one.
+// This sends only the site's address (e.g. https://silly.rayah.work/), never the page.
+const REFERRER_POLICY = 'strict-origin-when-cross-origin';
 const SEARCH = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=';
 const GAP_MS = 1100; // Nominatim allows one search per second
 
@@ -60,7 +63,7 @@ export const searchState = () => ({ pending: queue.length + (busy ? 1 : 0), erro
 async function search(q) {
     const url = SEARCH + encodeURIComponent(q);
     const tryFetch = async (u) => {
-        const res = await fetch(u, { headers: { Accept: 'application/json', 'Accept-Language': 'en' } });
+        const res = await fetch(u, { headers: { Accept: 'application/json', 'Accept-Language': 'en' }, referrerPolicy: REFERRER_POLICY });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
     };
@@ -161,7 +164,7 @@ async function draw(holder, { buildings, people, here }) {
         mapEl.className = 'sph-realmap-inner';
         holder.replaceChildren(mapEl); // in the page first, so Leaflet measures a real size
         map = L.map(mapEl, { zoomControl: true, attributionControl: true, worldCopyJump: true }).setView([54.5, -3], 5);
-        L.tileLayer(TILES, { subdomains: 'abcd', maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
+        L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION, referrerPolicy: REFERRER_POLICY, className: 'sph-dark-tiles' }).addTo(map);
         layer = L.layerGroup().addTo(map);
         new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
     } else {
