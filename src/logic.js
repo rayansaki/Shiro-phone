@@ -360,3 +360,68 @@ export function textForShots(mes) {
         .replace(/<notebook>[\s\S]*?(?:<\/notebook>|$)/gi, ' ')
         .replace(/```[\s\S]*?```/g, ' ');
 }
+
+// ---------- place book: rooms grouped into buildings ----------
+
+const PLACES_SYSTEM = `You tidy the place names of a roleplay story about {{char}} and {{user}} for a map.
+Group the names into buildings or venues: rooms, floors and parts of one home or venue belong to the same building. For each name give:
+- "building": a short name for the building or venue, the same for every name in it (e.g. "Rayan's flat"). Reuse a known building name when it's the same place. Leave out the city.
+- "room": the room or part inside it ("living room", "kitchen"), or "" for the building as a whole or an outdoor place.
+- "address": the street address with city when the name or the other names show it (e.g. "30 Forbes Road, Edinburgh"), else "".
+- "area": the neighbourhood or district with city when known or very likely (e.g. "Marchmont, Edinburgh"), else just the city, else "".
+A real public place (a park, a station, a well-known venue) gets its real name as "address" with the city.
+Answer with JSON only: {"places": [{"name": "<the name exactly as given>", "building": "…", "room": "…", "address": "…", "area": "…"}]}`;
+
+export function buildPlacesMessages({ names, buildings = [], char, user }) {
+    const sys = PLACES_SYSTEM.replaceAll('{{char}}', char).replaceAll('{{user}}', user);
+    const known = buildings.length ? `Known buildings so far:\n${buildings.map(b => `- ${b.name}${b.address ? ` (${b.address})` : b.area ? ` (${b.area})` : ''}`).join('\n')}\n\n` : '';
+    return [
+        { role: 'system', content: sys },
+        { role: 'user', content: `${known}Place names to sort:\n${names.map(n => `- ${n}`).join('\n')}\n\nReply with JSON only.` },
+    ];
+}
+
+/** Keeps answers for the names that were asked about: Map placeKey(name) -> { building, room, address, area }. */
+export function cleanPlaces(raw, names) {
+    const asked = new Map(names.map(n => [placeKey(n), n]));
+    const out = new Map();
+    for (const p of Array.isArray(raw?.places) ? raw.places : []) {
+        const k = placeKey(p?.name);
+        if (!asked.has(k)) continue;
+        const building = String(p.building || '').trim().slice(0, 80);
+        if (!building) continue;
+        out.set(k, {
+            building,
+            room: String(p.room || '').trim().slice(0, 60),
+            address: String(p.address || '').trim().slice(0, 160),
+            area: String(p.area || '').trim().slice(0, 120),
+        });
+    }
+    return out;
+}
+
+/** A place name as the map shows it. Without an entry in the book, the name is its own building. */
+export function resolvePlace(name, book = {}) {
+    const e = book[placeKey(name)];
+    const building = e?.building || String(name || '').trim();
+    return { building, key: placeKey(building), room: e?.room || '', address: e?.address || '', area: e?.area || '' };
+}
+
+/** One entry per building, in the order first named: [{ key, name, address, area }]. */
+export function buildingsFrom(names, book = {}) {
+    const out = new Map();
+    for (const n of names) {
+        const r = resolvePlace(n, book);
+        if (!r.key) continue;
+        const b = out.get(r.key) || { key: r.key, name: r.building, address: '', area: '' };
+        b.address ||= r.address;
+        b.area ||= r.area;
+        out.set(r.key, b);
+    }
+    return [...out.values()];
+}
+
+/** Searches for a building on a real map, best first: its address, then its area. */
+export function geoQueries(b) {
+    return [...new Set([b.address, b.area].map(s => String(s || '').trim()).filter(Boolean))];
+}

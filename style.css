@@ -207,3 +207,15 @@ button.sph-row:hover { background: var(--sph-surface2); }
 .sph-settings .sph-set-field { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .sph-settings .sph-set-cols { display: flex; gap: 10px; }
 .sph-settings h4 { margin: 12px 0 4px; }
+
+/* real map (Leaflet) */
+.sph-realmap { position: relative; width: 100%; aspect-ratio: 4 / 5; flex: none; border-radius: 20px; overflow: hidden; background: #171B21; }
+.sph-realmap-inner { position: absolute; inset: 0; background: #171B21; }
+.sph-realmap img { max-width: none !important; max-height: none !important; }
+.sph-realmap .leaflet-control-attribution { background: rgba(15, 17, 21, 0.75); color: #A3A9B5; font-size: 9px; }
+.sph-realmap .leaflet-control-attribution a { color: #C9D3FF; }
+.sph-realmap .leaflet-bar a { background: #1A1D24; color: #F2F3F5; border-color: #343A46; }
+.sph-leaf-tip { background: rgba(15, 17, 21, 0.9); color: #F2F3F5; border: none; border-radius: 9px; font-size: 11px; padding: 2px 7px; box-shadow: none; }
+.sph-leaf-tip::before { display: none; }
+.sph-leaf-pin { background: none; border: none; }
+.sph-leaf-avatar { width: 30px !important; height: 30px !important; border: 3px solid #0F1115; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); box-sizing: border-box; }

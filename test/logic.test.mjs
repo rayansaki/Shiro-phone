@@ -134,6 +134,26 @@ test('calendar key ignores the time of day', () => {
     assert.notEqual(L.calendarKey(['Dinner'], 'Thu 5 Dec'), L.calendarKey(['Dinner', 'Gym'], 'Thu 5 Dec'));
 });
 
+test('place book groups rooms into buildings', () => {
+    const names = ["Edinburgh, Rayan's Living Room (1F1, 30 Forbes Road)", "Edinburgh, Rayan's Bedroom", 'The Meadows'];
+    const m = L.buildPlacesMessages({ names, buildings: [{ name: "Isla's flat", area: 'Marchmont, Edinburgh' }], char: 'Isla', user: 'Rayan' });
+    assert.match(m[0].content, /story about Isla and Rayan/);
+    assert.match(m[1].content, /Known buildings so far:\n- Isla's flat \(Marchmont, Edinburgh\)/);
+    const found = L.cleanPlaces({ places: [
+        { name: names[0], building: "Rayan's flat", room: 'living room', address: '30 Forbes Road, Edinburgh', area: 'Bruntsfield, Edinburgh' },
+        { name: names[1].toUpperCase(), building: "Rayan's flat", room: 'bedroom' },
+        { name: 'Not asked', building: 'x' }, { name: 'The Meadows', building: '' },
+    ] }, names);
+    assert.equal(found.size, 2);
+    const book = Object.fromEntries(found);
+    assert.deepEqual(L.resolvePlace(names[1], book), { building: "Rayan's flat", key: "rayan's flat", room: 'bedroom', address: '', area: '' });
+    assert.equal(L.resolvePlace('The Meadows', book).building, 'The Meadows');
+    const b = L.buildingsFrom(names, book);
+    assert.deepEqual(b.map(x => [x.name, x.address]), [["Rayan's flat", '30 Forbes Road, Edinburgh'], ['The Meadows', '']]);
+    assert.deepEqual(L.geoQueries(b[0]), ['30 Forbes Road, Edinburgh', 'Bruntsfield, Edinburgh']);
+    assert.deepEqual(L.geoQueries(b[1]), []);
+});
+
 test('map spots are stable and spread out', () => {
     const a = L.autoPosition('Lantern Café');
     assert.deepEqual(a, L.autoPosition('lantern  café'));

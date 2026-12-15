@@ -2,10 +2,12 @@
 import { FloatingWindow, esc } from './window.js';
 import {
     collectTexts, collectPlaces, collectTimeline, groupBy, unreadIndexes, isStoryMessage, placeKey, autoPosition, calendarKey,
+    buildingsFrom, resolvePlace,
 } from '../logic.js';
 import { ctx, names, settings, isSoloChat, currentCharacter, chatMeta, setChatMeta, patchRead, EXTRA } from '../state.js';
-import { sync, stopSync, getStatus, isRunning, calendarSource, storyNow } from '../sync.js';
+import { sync, stopSync, getStatus, isRunning, calendarSource, storyNow, needsSync } from '../sync.js';
 import { loadNotes, loadGallery, collectShots } from '../sources.js';
+import { mountRealMap, queueSearches, locate, searchState, resetRealMap, retrySearches } from './realmap.js';
 
 const APPS = [
     { id: 'messages', name: 'Messages', icon: 'fa-comment', color: '#7C9CFF' },
@@ -62,13 +64,14 @@ export function forget(key) {
 
 export function onChatChanged() {
     cache = { chatId: null, notes: null, gallery: null };
-    viewer = null; selectedText = null; adding = false; lastDrawn = null;
+    viewer = null; selectedText = null; adding = false; lastDrawn = null; realMapData = null;
+    resetRealMap();
     if (win?.isOpen) { render(); maybeSyncOnOpen(); }
 }
 
 function maybeSyncOnOpen() {
     if (!isSoloChat() || isRunning()) return;
-    if (settings().syncOnOpen && settings().profileId && unreadIndexes(ctx().chat).length) sync();
+    if (settings().syncOnOpen && settings().profileId && needsSync()) sync();
 }
 
 export async function refresh() {
@@ -123,6 +126,12 @@ function afterRender(prevScroll) {
         if (screen === 'messages' && prevScroll === undefined) sc.scrollTop = sc.scrollHeight;
         else if (prevScroll !== undefined) sc.scrollTop = prevScroll;
     }
+    const holder = win.body.querySelector('[data-realmap]');
+    if (holder && realMapData) {
+        const data = realMapData;
+        mountRealMap(holder, data).catch(err => { holder.innerHTML = `<div class="sph-empty sph-error">${esc(err.message)}</div>`; });
+        queueSearches(data.buildings, scheduleRender);
+    }
     // Screenshots: size each frame to its content (no scripts run inside).
     win.body.querySelectorAll('iframe.sph-shot-frame').forEach(f => {
         const fit = () => { try { f.style.height = `${Math.min(1400, f.contentDocument.documentElement.scrollHeight + 4)}px`; } catch { /* leave default */ } };
@@ -140,6 +149,7 @@ function statusLine() {
     const unread = unreadIndexes(ctx().chat).length;
     if (st.state === 'reading') return `<div class="sph-status">Reading messages… ${st.done} of ${st.total} <button type="button" class="sph-link" data-act="stop">Stop</button></div>`;
     if (st.state === 'calendar') return '<div class="sph-status">Updating the calendar…</div>';
+    if (st.state === 'places') return '<div class="sph-status">Sorting places into buildings…</div>';
     if (st.state === 'asking') return '<div class="sph-status">Waiting for your answer…</div>';
     if (st.state === 'error') return `<div class="sph-status sph-error">Refresh failed: ${esc(st.error)}</div>`;
     if (!settings().profileId) return '<div class="sph-status">Choose a model in Extensions → Shiro Phone to find texts and places. The other apps work without one.</div>';
@@ -260,41 +270,66 @@ function galleryScreen() {
 
 function mapScreen() {
     const { people, known } = collectPlaces(ctx().chat);
-    const spots = { ...(chatMeta().map || {}) };
-    let added = false;
-    const taken = Object.values(spots);
-    for (const name of known) {
-        const k = placeKey(name);
-        if (!spots[k]) { spots[k] = autoPosition(name, taken); taken.push(spots[k]); added = true; }
-    }
-    if (added) setChatMeta({ map: spots });
-    const pinAt = { user: people.user && spots[placeKey(people.user.place)], char: people.char && spots[placeKey(people.char.place)] };
-    const same = pinAt.user && pinAt.char && pinAt.user === pinAt.char;
-    const pin = (who) => {
-        const p = pinAt[who];
-        if (!p) return '';
-        const dx = same ? (who === 'user' ? -4 : 4) : 0;
-        return `<div class="sph-pin" style="left:${p.x + dx}%;top:${p.y}%">${avatar(who, 30)}</div>`;
-    };
-    const here = new Set([people.user?.place, people.char?.place].filter(Boolean).map(placeKey));
-    const dots = known.map(name => {
-        const p = spots[placeKey(name)];
-        return `<div class="sph-dot${here.has(placeKey(name)) ? ' sph-dot-here' : ''}" data-place="${esc(placeKey(name))}" style="left:${p.x}%;top:${p.y}%"><span class="sph-dot-mark"></span><span class="sph-dot-label">${esc(name)}</span></div>`;
-    }).join('');
+    const book = chatMeta().places || {};
+    const buildings = buildingsFrom(known, book);
+    const at = { user: people.user && resolvePlace(people.user.place, book), char: people.char && resolvePlace(people.char.place, book) };
+    const here = new Set([at.user?.key, at.char?.key].filter(Boolean));
+    const real = chatMeta().mapStyle === 'real';
+    const right = buildings.length ? `<button type="button" class="sph-chip" data-act="map-style">${real ? 'Drawn map' : 'Real map'}</button>` : '';
     const { char, user } = names();
     const card = (who, name) => {
         const p = people[who];
         if (!p) return `<div class="sph-card sph-person">${avatar(who, 32)}<div><b>${esc(name)}</b><div class="sph-sub">Not known yet</div></div></div>`;
+        const r = at[who];
         const src = p.source === 'scene' ? 'from the scene line' : `message ${p.index}`;
-        return `<button type="button" class="sph-card sph-person" data-act="jump" data-index="${p.index}">${avatar(who, 32)}<div><b>${esc(name)} · ${esc(p.place)}</b><div class="sph-sub">${esc([[p.date, p.time].filter(Boolean).join(' '), src].filter(Boolean).join(' · '))}</div></div></button>`;
+        return `<button type="button" class="sph-card sph-person" data-act="jump" data-index="${p.index}">${avatar(who, 32)}<div><b>${esc(name)} · ${esc(r.building)}</b>${r.room ? `<div class="sph-sub">${esc(r.room)}</div>` : ''}<div class="sph-sub">${esc([[p.date, p.time].filter(Boolean).join(' '), src].filter(Boolean).join(' · '))}</div></div></button>`;
     };
-    const body = known.length
-        ? `<div class="sph-map" data-map="1">${dots}${pin('user')}${pin('char')}</div>
-           ${card('char', char)}${card('user', user)}
-           <div class="sph-hint">Drag a place to move it. Places stay where you put them.</div>`
-        : '<div class="sph-empty">No places yet. They come from the scene lines and, after a Refresh, from the texts and story.</div>';
-    return `${bar('Map')}<div class="sph-scroll">${body}</div>`;
+    if (!buildings.length) {
+        return `${bar('Map')}<div class="sph-scroll"><div class="sph-empty">No places yet. They come from the scene lines and, after a Refresh, from the texts and story.</div></div>`;
+    }
+    const unsorted = known.some(n => !book[placeKey(n)]);
+    const sortNote = unsorted ? `<div class="sph-hint">Some rooms aren't grouped into buildings yet${settings().profileId ? '. Refresh to sort them.' : ': choose a model in Extensions → Shiro Phone.'}</div>` : '';
+    let mapHtml;
+    if (real) {
+        const missing = buildings.filter(b => locate(b) === null);
+        const st = searchState();
+        mapHtml = `<div class="sph-realmap" data-realmap="1"></div>
+            ${st.pending ? `<div class="sph-hint">Looking up ${st.pending} place${st.pending === 1 ? '' : 's'}…</div>` : ''}
+            ${st.error ? `<div class="sph-hint sph-error">${esc(st.error)}</div>` : ''}
+            ${missing.length ? `<div class="sph-hint">Not on the map: ${missing.map(b => esc(b.name)).join(', ')}</div>` : ''}`;
+        realMapData = { buildings, people: { user: at.user && { key: at.user.key, letter: initial(user) }, char: at.char && { key: at.char.key, letter: initial(char) } }, here };
+    } else {
+        const spots = { ...(chatMeta().map || {}) };
+        let added = false;
+        const taken = buildings.map(b => spots[b.key]).filter(Boolean);
+        for (const b of buildings) {
+            if (!spots[b.key]) { spots[b.key] = autoPosition(b.name, taken); taken.push(spots[b.key]); added = true; }
+        }
+        if (added) setChatMeta({ map: spots });
+        const pinAt = { user: at.user && spots[at.user.key], char: at.char && spots[at.char.key] };
+        const same = pinAt.user && pinAt.char && pinAt.user === pinAt.char;
+        const pin = (who) => {
+            const p = pinAt[who];
+            if (!p) return '';
+            const dx = same ? (who === 'user' ? -4 : 4) : 0;
+            return `<div class="sph-pin" style="left:${p.x + dx}%;top:${p.y}%">${avatar(who, 30)}</div>`;
+        };
+        const dots = buildings.map(b => {
+            const p = spots[b.key];
+            return `<div class="sph-dot${here.has(b.key) ? ' sph-dot-here' : ''}" data-place="${esc(b.key)}" style="left:${p.x}%;top:${p.y}%"><span class="sph-dot-mark"></span><span class="sph-dot-label">${esc(b.name)}</span></div>`;
+        }).join('');
+        mapHtml = `<div class="sph-map" data-map="1">${dots}${pin('user')}${pin('char')}</div>`;
+    }
+    return `${bar('Map', right)}<div class="sph-scroll">
+        ${mapHtml}
+        ${card('char', char)}${card('user', user)}
+        ${sortNote}
+        <div class="sph-hint">${real ? 'Places come from their addresses, looked up once on OpenStreetMap.' : 'Drag a place to move it. Places stay where you put them.'}</div>
+    </div>`;
 }
+
+const initial = (n) => String(n || '?').trim().charAt(0).toUpperCase();
+let realMapData = null;
 
 let drag = null;
 function onMapPointerDown(e) {
@@ -452,7 +487,7 @@ async function onClick(e) {
     const c = ctx();
     switch (act) {
         case 'home': screen = 'home'; viewer = null; adding = false; selectedText = null; break;
-        case 'open': screen = el.dataset.app; viewer = null; selectedText = null; break;
+        case 'open': screen = el.dataset.app; viewer = null; selectedText = null; if (screen === 'map') retrySearches(); break;
         case 'refresh': refresh(); return;
         case 'stop': stopSync(); return;
         case 'jump': await jump(el.dataset.index); return;
@@ -490,6 +525,7 @@ async function onClick(e) {
             break;
         }
         case 'close-viewer': viewer = null; break;
+        case 'map-style': setChatMeta({ mapStyle: chatMeta().mapStyle === 'real' ? 'drawn' : 'real' }); break;
         case 'expand': el.classList.toggle('sph-clamp'); return;
         default: return;
     }

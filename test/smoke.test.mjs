@@ -58,6 +58,14 @@ function makeST() {
             async sendRequest(_id, prompt, _max, _opts, payload) {
                 requests.push({ prompt, payload });
                 const sys = prompt[0].content;
+                if (/tidy the place names/.test(sys)) {
+                    const asked = [...prompt[1].content.split('Place names to sort:')[1].matchAll(/^- (.+)$/gm)].map(m => m[1]);
+                    const map = { "mara's flat": { building: "Mara's flat", room: '', address: '12 Forbes Road, Edinburgh', area: 'Bruntsfield, Edinburgh' },
+                        'lantern café': { building: 'Lantern Café', room: '', address: '', area: 'Old Town, Edinburgh' },
+                        'bus stop': { building: 'Bus stop', room: '', address: '', area: '' },
+                        "mara's kitchen": { building: "Mara's flat", room: 'kitchen', address: '', area: '' } };
+                    return JSON.stringify({ places: asked.map(n => ({ name: n, ...(map[n.toLowerCase()] || { building: n }) })) });
+                }
                 if (/calendar/.test(sys)) {
                     return JSON.stringify({ events: [{ date: '2024-12-06', time: '19:00', title: 'Dinner at Luca\'s', note: 'agreed' }], undated: [{ title: 'Return the umbrella' }] });
                 }
@@ -79,6 +87,11 @@ function makeST() {
     g.fetch = async (url) => {
         const u = String(url);
         if (u.includes('/api/images/list')) return { ok: true, json: async () => ['bowl_1.png', 'old_selfie.jpg', 'clip.mp4', 'notes.txt'] };
+        if (u.includes('nominatim.openstreetmap.org')) {
+            st.searches = (st.searches || 0) + 1;
+            const q = decodeURIComponent(u.split('q=')[1]);
+            return { ok: true, json: async () => (q.startsWith('12 Forbes Road') ? [{ lat: '55.935', lon: '-3.207' }] : q.startsWith('Old Town') ? [{ lat: '55.949', lon: '-3.19' }] : []) };
+        }
         if (u.endsWith('manifest.json')) return { ok: true, json: async () => JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')) };
         return { ok: false, status: 404, json: async () => ({}) };
     };
@@ -104,7 +117,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     // Settings drawer is there, with the profile list.
     assert.ok(document.getElementById('sph_settings'));
     assert.match(document.getElementById('sph_profile').innerHTML, /Phone Flash \(flash-1\)/);
-    assert.equal(document.getElementById('sph_version').textContent, 'v0.1.1');
+    assert.equal(document.getElementById('sph_version').textContent, 'v0.2.0');
 
     // Without a model: free apps work, nothing is sent.
     await st.eventSource.emit('CHAT_CHANGED');
@@ -126,7 +139,8 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     assert.match(first.prompt[1].content, /#2 Mara:/, 'the hidden message is read too');
     assert.doesNotMatch(first.prompt[1].content, /Tracker=|Help text|<div/);
     assert.match(first.prompt[1].content, /already ate your chips/, 'HTML reduced to its words');
-    assert.equal(st.requests.length, 2, 'one batch and one calendar call');
+    assert.equal(st.requests.length, 3, 'one batch, one places call and one calendar call');
+    assert.equal(st.chatMetadata.shiro_phone.places["mara's flat"].address, '12 Forbes Road, Edinburgh');
     assert.ok(st.chat[0].extra.shiro_phone.fp, 'read saved on the message');
     assert.deepEqual(st.chat[0].swipe_info[0].extra.shiro_phone.texts, st.chat[0].extra.shiro_phone.texts, 'and on its swipe');
     assert.equal(st.chat[4].extra.shiro_phone, undefined, 'system messages skipped');
@@ -138,7 +152,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
 
     // A second open reads nothing.
     await sync.sync();
-    assert.equal(st.requests.length, 2);
+    assert.equal(st.requests.length, 3);
 
     // Messages.
     await click('[data-app="messages"]');
@@ -159,8 +173,8 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     // Refresh reads only that message.
     await click('[data-act="refresh"]');
     await untilIdle(sync);
-    assert.equal(st.requests.length, 3, 'one message read; same plans and same story day, so no calendar call');
-    assert.match(st.requests[2].prompt[1].content.split('Messages to read:')[1], /#3 Mara:[\s\S]*NEW SWIPE/);
+    assert.equal(st.requests.length, 4, 'one message read; no new places, same plans and story day');
+    assert.match(st.requests[3].prompt[1].content.split('Messages to read:')[1], /#3 Mara:[\s\S]*NEW SWIPE/);
     assert.match(body().textContent, /swipe text/);
     // Back to the first swipe: SillyTavern restores its extra.
     m3.swipe_id = 0; m3.mes = oldMes; m3.extra = structuredClone(m3.swipe_info[0].extra);
@@ -201,6 +215,24 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     assert.ok(st.chatMetadata.shiro_phone.map['lantern café']);
     assert.match(body().textContent, /Mara · Lantern Café/);
     assert.match(body().textContent, /Sam · Bus stop/);
+    // Rooms grouped into buildings: one dot per building.
+    const labels = [...body().querySelectorAll('.sph-dot-label')].map(d => d.textContent);
+    assert.equal(labels.filter(l => l === "Mara's flat").length, 1);
+    // The real map: addresses looked up once, places with no address listed under it.
+    await click('[data-act="map-style"]');
+    assert.equal(st.chatMetadata.shiro_phone.mapStyle, 'real');
+    assert.ok(body().querySelector('[data-realmap]'));
+    await wait(1600);
+    const geo = st.chatMetadata.shiro_phone.geo;
+    assert.deepEqual(geo['12 forbes road, edinburgh'], { lat: 55.935, lon: -3.207 });
+    assert.deepEqual(geo['old town, edinburgh'], { lat: 55.949, lon: -3.19 });
+    assert.match(body().textContent, /Not on the map: Bus stop/);
+    const searches = st.searches;
+    await click('[data-act="home"]');
+    await click('[data-app="map"]');
+    await wait(50);
+    assert.equal(st.searches, searches, 'saved, not searched again');
+    await click('[data-act="map-style"]');
 
     // Timeline.
     await click('[data-act="home"]');
@@ -213,7 +245,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     assert.match(body().textContent, /Dinner at Luca's/);
     assert.match(body().textContent, /Return the umbrella/);
     assert.match(body().textContent, /IMPORTANT STRINGS/);
-    assert.match(st.requests[1].prompt[1].content, /Current story date and time: Thursday, 5 December 2024, 23:05/);
+    assert.match(st.requests[2].prompt[1].content, /Current story date and time: Thursday, 5 December 2024, 23:05/);
 
     // Notes: Memory Books entries only, newest first.
     await click('[data-act="home"]');

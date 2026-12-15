@@ -3,7 +3,7 @@
 import {
     unreadIndexes, isStoryMessage, isPendingSwipe, storyText, fingerprint, planBatches, buildSyncMessages,
     cleanSyncResult, makeRead, collectPlaces, parseScene, notebookPlans, importantStrings,
-    buildCalendarMessages, cleanCalendar, calendarKey,
+    buildCalendarMessages, cleanCalendar, calendarKey, buildPlacesMessages, cleanPlaces, buildingsFrom, placeKey,
 } from './logic.js';
 import { ctx, settings, names, isSoloChat, writeRead, chatMeta, setChatMeta } from './state.js';
 import { callForJson, errText, profileLabel } from './model.js';
@@ -104,6 +104,7 @@ export async function sync({ ask = true } = {}) {
             setStatus({ done });
         }
         if (wrote && sameChat()) await ctx().saveChat();
+        if (!controller.signal.aborted && sameChat()) await syncPlaces(controller.signal);
         if (!controller.signal.aborted && sameChat()) await syncCalendar(controller.signal);
         if (sameChat()) setChatMeta({ lastSync: Date.now() });
         setStatus({ state: 'idle', note: controller.signal.aborted ? 'Stopped. What was read so far is kept.' : '' });
@@ -114,6 +115,38 @@ export async function sync({ ask = true } = {}) {
     } finally {
         running = null;
         changed();
+    }
+}
+
+/** Whether opening the phone has anything to do: unread messages, unsorted places or an out-of-date calendar. */
+export function needsSync() {
+    const chat = ctx().chat;
+    if (unreadIndexes(chat).length) return true;
+    const book = chatMeta().places || {};
+    if (collectPlaces(chat).known.some(n => !book[placeKey(n)])) return true;
+    const src = calendarSource(chat);
+    return src.plans.length > 0 && chatMeta().calendar?.key !== calendarKey(src.plans, storyNow(chat)?.date);
+}
+
+// ---------- places: rooms grouped into buildings ----------
+
+const PLACES_PER_CALL = 60;
+
+/** Sends place names not seen before to the model once, to group rooms into buildings with an address. */
+async function syncPlaces(signal) {
+    const book = { ...(chatMeta().places || {}) };
+    const fresh = collectPlaces(ctx().chat).known.filter(n => !book[placeKey(n)]);
+    if (!fresh.length) return;
+    setStatus({ state: 'places' });
+    const { char, user } = names();
+    for (let i = 0; i < fresh.length; i += PLACES_PER_CALL) {
+        const chunk = fresh.slice(i, i + PLACES_PER_CALL);
+        const buildings = buildingsFrom(Object.keys(book), book).slice(-60);
+        const json = await callForJson(buildPlacesMessages({ names: chunk, buildings, char, user }), { signal });
+        const found = cleanPlaces(json, chunk);
+        // A name the model skipped is its own building, so it isn't asked about again.
+        for (const n of chunk) book[placeKey(n)] = found.get(placeKey(n)) || { building: n.trim(), room: '', address: '', area: '' };
+        setChatMeta({ places: book });
     }
 }
 

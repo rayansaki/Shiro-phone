@@ -11,7 +11,7 @@ Open it from the wand menu ("Phone") or with `/phone`. One-to-one chats only.
 | App | Where it comes from | Model? |
 |---|---|---|
 | Messages | Texts found in the chat by the model. Spoken lines, calls and letters are left out. | Yes |
-| Map | Where each of you is now (the newest place the model found; messages not read yet use their scene line). Every place named so far stays on the map as a dot you can drag. | Yes |
+| Map | Where each of you is now (the newest place the model found; messages not read yet use their scene line). Rooms are grouped into buildings by the model, once per place name. Drawn map: every building is a dot you can drag. Real map (per chat): OpenStreetMap, with each building's address looked up once and saved; places with no address go on the map at their area, or in a "Not on the map" list. | Yes |
 | Calendar | Plans put on dates by the model. Plans come from the Shiro Notebook when it's on for the chat, otherwise from the tracker's IMPORTANT STRINGS. | Yes |
 | Gallery | The character's picture folder: the same one SillyTavern's Gallery shows, where SpicyAPI saves pictures. Pictures used in this chat link back to their message and prompt. | No |
 | Timeline | The scene lines (`<scene>day, date \| time \| place \| weather</scene>`), one row per change of time or place. | No |
@@ -41,8 +41,12 @@ Tap a text to remove it (removed texts can be shown again) or go to its message.
 ## Where data is kept
 
 - What was found in a message: in that message's data (and its swipe's), under `shiro_phone`.
-- Map spots, the calendar and the last refresh time: in the chat's metadata, under `shiro_phone`.
+- Map spots, map style, place groups, address lookups, the calendar and the last refresh time: in the chat's metadata, under `shiro_phone`.
 - Settings: in extension settings, under `shiro_phone`.
+
+## Real map
+
+The real map uses [Leaflet](https://leafletjs.com) (included in `lib/leaflet`, BSD-2 licence), map data © OpenStreetMap contributors, tiles © CARTO, and OpenStreetMap's Nominatim address search (one search per second; results are saved in the chat, so each address is searched once). If the direct search is blocked, it goes through SillyTavern's CORS proxy (`enableCorsProxy`).
 
 ## Tests
 
