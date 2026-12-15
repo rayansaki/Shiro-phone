@@ -9,7 +9,7 @@ import { sync, stopSync, getStatus, isRunning, calendarSource, storyNow, needsSy
 import { loadNotes, loadGallery, collectShots } from '../sources.js';
 import { ICONS, BATTERY } from './icons.js';
 import { wallpaper, setWallpaperFromUrl, setWallpaperFromFile, removeWallpaper, setDim } from '../wallpaper.js';
-import { mountRealMap, queueSearches, locate, searchState, resetRealMap, retrySearches } from './realmap.js';
+import { mountRealMap, queueSearches, locate, searchState, resetRealMap, retrySearches, mapErrorText } from './realmap.js';
 
 const APPS = [
     { id: 'messages', name: 'Messages' },
@@ -151,7 +151,7 @@ function afterRender(prevScroll) {
     const holder = win.body.querySelector('[data-realmap]');
     if (holder && realMapData) {
         const data = realMapData;
-        mountRealMap(holder, data).catch(err => { holder.innerHTML = `<div class="sph-empty sph-error">${esc(err.message)}</div>`; });
+        mountRealMap(holder, data, scheduleRender);
         queueSearches(data.buildings, scheduleRender);
     }
     // Screenshots: size each frame to its content (no scripts run inside).
@@ -387,6 +387,7 @@ function mapScreen() {
         mapHtml = `<div class="sph-realmap" data-realmap="1"></div>
             ${st.pending ? `<div class="sph-hint">Looking up ${st.pending} place${st.pending === 1 ? '' : 's'}…</div>` : ''}
             ${st.error ? `<div class="sph-hint sph-error">${esc(st.error)}</div>` : ''}
+            ${mapErrorText() ? `<div class="sph-hint sph-error">${esc(mapErrorText())}</div>` : ''}
             ${missing.length ? `<div class="sph-hint">Not on the map: ${missing.map(b => esc(b.name)).join(', ')}</div>` : ''}`;
         realMapData = { buildings, people: { user: at.user && { key: at.user.key, letter: initial(user) }, char: at.char && { key: at.char.key, letter: initial(char) } }, here };
     } else {

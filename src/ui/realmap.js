@@ -10,21 +10,27 @@ const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" ta
 const SEARCH = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=';
 const GAP_MS = 1100; // Nominatim allows one search per second
 
+const LOAD_TIMEOUT_MS = 15000;
 let loading = null;
+let mapError = '';
+/** The last problem with the map library, kept across redraws until the Map app is opened again. */
+export const mapErrorText = () => mapError;
+
+function ensureCss() {
+    if (document.getElementById('sph_leaflet_css')) return;
+    const css = document.createElement('link');
+    css.id = 'sph_leaflet_css';
+    css.rel = 'stylesheet';
+    css.href = new URL('leaflet.css', LIB).href;
+    document.head.appendChild(css);
+}
+
+/** Leaflet as a module (lib/leaflet/leaflet-src.esm.js). A failure is remembered, not retried on every redraw. */
 function loadLeaflet() {
-    if (window.L?.map) return Promise.resolve(window.L);
     if (loading) return loading;
-    loading = new Promise((resolve, reject) => {
-        const css = document.createElement('link');
-        css.rel = 'stylesheet';
-        css.href = new URL('leaflet.css', LIB).href;
-        document.head.appendChild(css);
-        const s = document.createElement('script');
-        s.src = new URL('leaflet.js', LIB).href;
-        s.onload = () => resolve(window.L);
-        s.onerror = () => { loading = null; reject(new Error('The map library didn\'t load.')); };
-        document.head.appendChild(s);
-    });
+    ensureCss();
+    const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('The map library took more than 15 seconds to load.')), LOAD_TIMEOUT_MS));
+    loading = Promise.race([import(new URL('leaflet-src.esm.js', LIB).href), timeout]);
     return loading;
 }
 
@@ -109,10 +115,14 @@ export function resetRealMap() {
     queue = [];
     lastFit = '';
     searchError = '';
+    if (mapError) { mapError = ''; loading = null; }
 }
 
 /** Lets a failed search be tried again (the Map app was opened). */
-export function retrySearches() { searchError = ''; }
+export function retrySearches() {
+    searchError = '';
+    if (mapError) { mapError = ''; loading = null; }
+}
 
 // ---------- the map itself ----------
 
@@ -128,21 +138,35 @@ function pinHtml(letter, who) {
 
 /**
  * Puts the map into `holder` (the same map element is moved back in on every redraw, so tiles aren't
- * reloaded) and draws the buildings and both people.
+ * reloaded) and draws the buildings and both people. A failure is kept in mapErrorText() and
+ * `onChange` is called so the Map screen can show it.
  * buildings: [{ key, name, address, area }]; people: { user, char } each { key, letter } or null.
  */
-export async function mountRealMap(holder, { buildings, people, here }) {
+export async function mountRealMap(holder, data, onChange) {
+    if (mapError) return;
+    try {
+        await draw(holder, data);
+    } catch (err) {
+        mapError = `The map couldn't start: ${err?.message || err}`;
+        console.warn('[Phone] Real map failed', err);
+        onChange?.();
+    }
+}
+
+async function draw(holder, { buildings, people, here }) {
     L = await loadLeaflet();
     if (!holder.isConnected) return;
     if (!mapEl) {
         mapEl = document.createElement('div');
         mapEl.className = 'sph-realmap-inner';
+        holder.replaceChildren(mapEl); // in the page first, so Leaflet measures a real size
         map = L.map(mapEl, { zoomControl: true, attributionControl: true, worldCopyJump: true }).setView([54.5, -3], 5);
         L.tileLayer(TILES, { subdomains: 'abcd', maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
         layer = L.layerGroup().addTo(map);
         new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
+    } else {
+        holder.replaceChildren(mapEl);
     }
-    holder.replaceChildren(mapEl);
     map.invalidateSize();
     layer.clearLayers();
 
@@ -156,7 +180,7 @@ export async function mountRealMap(holder, { buildings, people, here }) {
             L.circle([loc.lat, loc.lon], { radius: 250, color: '#A3A9B5', weight: 1, dashArray: '4 4', fillOpacity: 0.05 }).addTo(layer);
         }
         L.circleMarker([loc.lat, loc.lon], { radius: isHere ? 6 : 4, color: '#0F1115', weight: 2, fillColor: isHere ? '#F2F3F5' : '#A3A9B5', fillOpacity: 1 })
-            .bindTooltip(`${esc(b.name)}${loc.approx ? ' (area)' : ''}`, { permanent: isHere, direction: 'top', offset: [0, -6], className: 'sph-leaf-tip' })
+            .bindTooltip(`${esc(b.name)}${loc.approx ? ' (area)' : ''}`, { permanent: isHere, direction: 'bottom', offset: [0, 6], className: 'sph-leaf-tip' })
             .addTo(layer);
     }
     const same = people.user && people.char && people.user.key === people.char.key;

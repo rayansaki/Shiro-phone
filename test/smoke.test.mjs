@@ -119,7 +119,7 @@ test('the whole flow in a pretend SillyTavern', { skip: !JSDOM && 'jsdom not ins
     // Settings drawer is there, with the profile list.
     assert.ok(document.getElementById('sph_settings'));
     assert.match(document.getElementById('sph_profile').innerHTML, /Phone Flash \(flash-1\)/);
-    assert.equal(document.getElementById('sph_version').textContent, 'v0.3.0');
+    assert.equal(document.getElementById('sph_version').textContent, 'v0.3.1');
 
     // Without a model: free apps work, nothing is sent.
     await st.eventSource.emit('CHAT_CHANGED');
